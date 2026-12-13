@@ -1,0 +1,6 @@
+/build/
+/CMakeUserPresets.json
+
+/build-*/
+/*-public.log
+/build-public.log
