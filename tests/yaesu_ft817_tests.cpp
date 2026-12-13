@@ -121,6 +121,21 @@ TEST_CASE("ft817: swap_vfo sends the toggle and claims nothing about the VFO", "
     CHECK_FALSE(rig.radio.wrote(0xBCU));
 }
 
+TEST_CASE("ft817: a swap waits for the retune acknowledgment, so the read-back that confirms it is answered", "[ft817]")
+{
+    // A VFO toggle retunes the radio, which ignores a command until it has retuned
+    // (190 ms in the simulator, as on the bench). With a 100 ms wait the bench
+    // FT-817 failed every parked scan's first read (2026-12-13).
+    Rig rig{};
+    rig.radio.set_vfo_frequencies(7102000U, 10145500U);
+    REQUIRE(rig.driver.swap_vfo().is_ok());
+    CHECK(rig.clock.slept >= 180U);
+    std::uint64_t hertz{};
+    REQUIRE(rig.driver.read_frequency(hertz).is_ok());
+    CHECK(hertz == 10145500U);
+    CHECK(rig.radio.ignored_while_retuning() == 0U);
+}
+
 TEST_CASE("ft817: a retune sends the BCD frequency and confirms it by reading it back", "[ft817]")
 {
     Rig rig{};
@@ -658,6 +673,7 @@ TEST_CASE("ft817: a parked scan establishes its VFO roles, transmits on the scan
     CHECK_FALSE(rig.radio.split());
     CHECK_FALSE(control.scanning());
     CHECK_FALSE(rig.radio.wrote(0xBCU)); // never an EEPROM write
+    CHECK(rig.radio.ignored_while_retuning() == 0U); // nothing sent while a swap or retune was settling
 }
 
 TEST_CASE("ft817: the roles are established from whichever VFO is selected, and from equal frequencies", "[ft817][channel][park]")

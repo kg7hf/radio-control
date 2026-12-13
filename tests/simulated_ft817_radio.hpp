@@ -11,9 +11,11 @@
 //   in that state; 02 and 82 the same; 03 answers four BCD bytes and the mode;
 //   F7 answers FF while receiving; BB answers the byte at the address and the
 //   one after it.
-// Not seen on the bench and modelled conservatively: F7 reads FF in receive
-// whatever split is (its split bit is trusted only in TX), 81 swaps the two
-// VFOs and answers 00, and with split on the radio transmits on the other VFO.
+// The 2026-12-13 bench session also observed 81 swapping VFOs with a delayed
+// acknowledgment, and F7 bit 5 clear during simplex TX.
+// Still modelled without the corresponding bench observation: F7 reads FF in
+// receive whatever split is, and with split on the radio transmits on the other
+// VFO with F7 bit 5 set. The split bit is trusted only in TX.
 // A reply is queued only after its block is written, so the protocol's stale
 // input drain cannot discard it.
 
@@ -74,6 +76,11 @@ public:
     {
         for (std::size_t offset = 0U; offset + 5U <= bytes.size(); offset += 5U)
         {
+            if (mAckCountdown != 0U)
+            {
+                ++mIgnoredWhileRetuning; // still retuning: the bench radio drops the block
+                continue;
+            }
             answer(bytes.subspan(offset, 5U));
         }
         return Status::success();
@@ -140,6 +147,8 @@ public:
     // How many 2 ms polls the radio takes to acknowledge a retune (95 = 190 ms, as measured).
     void set_retune_delay_polls(unsigned polls) noexcept { mRetuneDelayPolls = polls; }
     void inject_stale_byte(std::uint8_t value) noexcept { mPending.push_back(static_cast<std::byte>(value)); }
+    // Blocks written while the radio was still retuning, which it never saw.
+    [[nodiscard]] unsigned ignored_while_retuning() const noexcept { return mIgnoredWhileRetuning; }
 
     std::size_t opens{};
     std::uint32_t baud_seen{};
@@ -287,7 +296,7 @@ private:
             {
                 mSelected = 1U - mSelected;
             }
-            acknowledge(true);
+            acknowledge(true, mRetuneDelayPolls); // the toggle retunes, so it acknowledges as late as 01 does
             break;
         case 0xF7U:
             if (mTransmit && mStatusClock != nullptr)
@@ -295,8 +304,8 @@ private:
                 *mStatusClock += mStatusElapsed;
                 mStatusClock = nullptr;
             }
-            // FF while receiving. In TX bit 7 is 0 and bit 5 is 1 while split is off; the rest read 1.
-            queue(mTransmit ? static_cast<std::uint8_t>(0x5FU | (mSplit ? 0x00U : 0x20U)) : 0xFFU);
+            // FF while receiving. In TX bit 7 is 0 and bit 5 is 1 while split is on; the rest read 1.
+            queue(mTransmit ? static_cast<std::uint8_t>(0x5FU | (mSplit ? 0x20U : 0x00U)) : 0xFFU);
             break;
         case 0xBBU:
         {
@@ -328,6 +337,7 @@ private:
     bool mRefuseSplit{};
     unsigned mRetuneDelayPolls{95U};
     unsigned mAckCountdown{};
+    unsigned mIgnoredWhileRetuning{};
     std::uint8_t mDelayedAck{};
     std::array<std::uint64_t, 2U> mVfo{7184530U, 14070000U};
     std::size_t mSelected{};

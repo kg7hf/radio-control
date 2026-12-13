@@ -32,10 +32,12 @@ constexpr std::uint8_t mode_dig = 0x0AU;
 constexpr std::uint8_t acknowledgment_already = 0xF0U;
 constexpr std::uint8_t acknowledgment_changed = 0x00U;
 
-// Transmit status byte: bit 7 is 1 while receiving. Bit 5 is 0 while split is on,
-// relied on only while transmitting.
+// Transmit status byte: bit 7 is 1 while receiving. Bit 5 is 1 while split is on,
+// relied on only while transmitting. The bench FT-817 read bit 5 as 0 keyed into a
+// dummy load with no SPL on its display (2026-12-13), and Hamlib's ft817.c decodes
+// the bit the same way.
 constexpr std::uint8_t transmit_status_receiving = 0x80U;
-constexpr std::uint8_t transmit_status_split_off = 0x20U;
+constexpr std::uint8_t transmit_status_split_on = 0x20U;
 
 // EEPROM bytes of the menu settings (ka7oei.com/ft817_memmap.html).
 constexpr std::uint16_t eeprom_cat_rate_and_dig_mode = 0x64U; // 0x64: Menu 14 in bits 7-6; 0x65: Menu 26 in bits 7-5, Menu 08 in bits 2-0
@@ -51,7 +53,8 @@ constexpr std::uint64_t hf_top_hertz = 30000000U;
 constexpr std::uint64_t maximum_hertz = 54000000U;
 
 constexpr std::uint32_t reply_timeout_ms = 300U;
-// The radio acknowledges a frequency change only once it has retuned: about 190 ms on the bench.
+// The radio acknowledges a frequency change or a VFO toggle only once it has retuned:
+// about 190 ms on the bench. A command sent before then gets no answer.
 constexpr std::uint32_t retune_acknowledgment_timeout_ms = 600U;
 constexpr std::uint32_t maximum_transmit_ms = 300000U;
 constexpr std::uint32_t poll_ms = 2U;
@@ -500,8 +503,12 @@ Status YaesuFt817::swap_vfo() noexcept
     }
 
     // Opcode 81 toggles A/B and reports nothing about which one is selected; the
-    // caller confirms the swap by the frequency it reads afterwards.
-    return command(opcode_toggle_vfo);
+    // caller confirms the swap by the frequency it reads afterwards. The toggle
+    // retunes the radio, which acknowledges only once it has retuned and ignores
+    // a command sent before then, so the read-back waits for that acknowledgment
+    // as a frequency change does (the bench FT-817 failed every parked scan's
+    // first read after a 100 ms wait, 2026-12-13).
+    return command(opcode_toggle_vfo, {}, retune_acknowledgment_timeout_ms);
 }
 
 Status YaesuFt817::set_split(bool split) noexcept
@@ -765,7 +772,7 @@ Status YaesuFt817::key(std::chrono::milliseconds settle) noexcept
     // While transmitting, the status byte's split bit is documented as valid, so it is the one
     // read-back of split this radio gives in TX: a split left on would send this transmission
     // from the other VFO's frequency. Unkeyed before any audio.
-    if ((status & transmit_status_split_off) == 0U)
+    if ((status & transmit_status_split_on) != 0U)
     {
         return fail_key({StatusCode::io_error, "FT-817 reports split on while transmitting; unkeyed before audio"});
     }

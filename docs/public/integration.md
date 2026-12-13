@@ -72,9 +72,12 @@ Use one owning control task. The radio, serial link and clock must remain alive
 through the synchronous call and subsequent unkey. This method allocates no
 memory and must not run on an audio callback or in an interrupt.
 
-Each operation returns Status or Result. A missing acknowledgement or readback
-is a failure; it is not proof that the radio stayed unchanged. Keep the station
-inhibited until a checked recovery establishes a usable state. Configure a
+Each operation returns Status or Result. Required acknowledgments and readbacks
+must succeed. Some FT-817 set commands accept a missing optional acknowledgment
+after a bounded wait; their caller must confirm the resulting state through the
+appropriate readback or checked sequence. A transport error or failed confirmation
+is not proof that the radio stayed unchanged. Keep the station inhibited until
+a checked recovery establishes a usable state. Configure a
 radio's own transmit timeout separately: software cannot unkey hardware while
 the controller is powered off.
 
@@ -83,6 +86,36 @@ no direct active-VFO query; the station checks its effect through frequency.
 The FT-817 swaps VFOs rather than selecting A or B. Its scan policy uses logical
 receive/transmit roles and frequency confirmation. These are different protocol
 capabilities, not interchangeable command encodings.
+
+## FT-817 split status and VFO-swap timing
+
+While transmitting, `F7` status bit 5 set (`0x20`) means split is on. The
+FT-817 driver rejects that state and performs checked unkey before the caller
+can send audio. Bit 5 clear permits the simplex key path to continue. This bit
+is checked only after transmit is confirmed; it is not a receive-time split
+query.
+
+A VFO toggle (`81`) retunes the radio. `swap_vfo()` now uses the same bounded
+600 ms acknowledgment wait as a frequency change. The previous 100 ms wait
+could return before the radio was ready for the following frequency readback.
+The measured retune acknowledgment was about 190 ms on the test radio. That is
+an observation from one setup, not a timing guarantee for every radio or link.
+The acknowledgment is optional: a missing byte can still return success after
+the bounded wait. Success from `swap_vfo()` alone does not confirm the swap. The
+caller must check the returned status and then confirm the frequency, as
+`ChannelControl` does.
+
+The simulated FT-817 delays the toggle acknowledgment and ignores commands sent
+while a retune is pending. The regression test swaps VFOs, reads back the new
+frequency and checks that no command was sent during the simulated retune.
+Existing keying tests cover simplex success and refusal when split remains on.
+
+The recorded 2026-12-13 bench session observed bit 5 clear during simplex TX
+with no SPL indication, followed by successful simplex soundings. A separate
+receive-only parked scan completed channel changes, hold, resume and stop.
+A transmit-status observation with split on, the full refused-command checks,
+and a keyed transmission from a parked scan remain to be qualified. Host tests
+and the receive-only scan do not establish those results or relay-noise reduction.
 
 ## Validation boundary
 
