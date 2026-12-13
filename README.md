@@ -33,8 +33,8 @@ ctest --test-dir build-tests -C Release --output-on-failure --no-tests=error --p
 
 The Catch2 revision above is v3.16.0. The find-package switch makes this recipe
 use that source even if another Catch2 package is installed. To use an installed
-Catch2 3 package instead, omit both Catch2-specific `-D` arguments and, if needed,
-set `CMAKE_PREFIX_PATH` to its installation prefix. No modem-core or other modem
+Catch2 3 package instead, use a fresh build directory, omit both Catch2-specific
+`-D` arguments and, if needed, set `CMAKE_PREFIX_PATH` to its installation prefix. No modem-core or other modem
 repository is required. Catch2 retains its own license and is not installed
 with RadioControl. Tests use simulated serial links and clocks; they do not open
 a device or qualify radio, PTT or relay behavior.
