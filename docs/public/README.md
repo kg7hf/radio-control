@@ -16,10 +16,30 @@ cmake --build build --config Release
 cmake --install build --config Release
 ```
 
-To run host tests, set RADIO_CONTROL_BUILD_TESTS=ON and supply either an
-installed Catch2 3 package or RADIO_CONTROL_CATCH2_SOURCE_DIR pointing to a
-Catch2 3 source checkout. Catch2 retains its own license and is not installed
-with RadioControl. Tests use simulated serial links; they do not access hardware.
+## Run the host tests
+
+Use CMake 3.22 or newer and a C++23 compiler. From the RadioControl repository
+root, these commands work in a POSIX shell or PowerShell. They fetch the public
+Catch2 source used for the release checks into a sibling directory, then build
+and run the Icom, Yaesu and channel-control tests in a separate build directory:
+
+```sh
+git clone https://github.com/catchorg/Catch2.git ../Catch2
+git -C ../Catch2 checkout --detach 317ac1ed4c0bb6e6b91eafc817e05c488feffcb3
+cmake -S . -B build-tests -DCMAKE_BUILD_TYPE=Release -DRADIO_CONTROL_BUILD_TESTS=ON -DCMAKE_DISABLE_FIND_PACKAGE_Catch2=ON "-DRADIO_CONTROL_CATCH2_SOURCE_DIR=$PWD/../Catch2"
+cmake --build build-tests --config Release --parallel 2
+ctest --test-dir build-tests -C Release --output-on-failure --no-tests=error --parallel 2
+```
+
+The Catch2 revision above is v3.16.0. The find-package switch makes this recipe
+use that source even if another Catch2 package is installed. To use an installed
+Catch2 3 package instead, use a fresh build directory, omit both Catch2-specific
+`-D` arguments and, if needed, set `CMAKE_PREFIX_PATH` to its installation prefix. No modem-core or other modem
+repository is required. Catch2 retains its own license and is not installed
+with RadioControl. Tests use simulated serial links and clocks; they do not open
+a device or qualify radio, PTT or relay behavior.
+
+## Use the installed library
 
 Consumers use:
 
